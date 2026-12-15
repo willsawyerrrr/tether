@@ -26,7 +26,15 @@ final class AppModel: ObservableObject {
     }
 
     /// Presents a directory picker and adds the chosen directories that aren't already added.
+    ///
+    /// The picker opens on the next run loop pass, outside the calling button's action, with Tether
+    /// active: from the menu bar popover, a modal run inside that action leaves it unresponsive.
     func addDirectory() {
+        DispatchQueue.main.async { [weak self] in self?.presentDirectoryPicker() }
+    }
+
+    private func presentDirectoryPicker() {
+        NSApplication.shared.activate(ignoringOtherApps: true)
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -34,10 +42,11 @@ final class AppModel: ObservableObject {
         panel.prompt = "Add"
         panel.message = "Choose directories to manage with Tether."
 
-        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-
-        for url in panel.urls {
-            add(url)
+        panel.begin { [weak self] response in
+            guard response == .OK else { return }
+            for url in panel.urls {
+                self?.add(url)
+            }
         }
     }
 
