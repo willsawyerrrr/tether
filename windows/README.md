@@ -50,3 +50,16 @@ server's process id and join URL. A server still running on the next launch
 keeps its join URL and is not started again; if it hadn't reported one yet,
 it's marked running and can only be stopped. Servers are never auto-started
 on launch.
+
+## Telemetry
+
+`Telemetry.cs` exports `Microsoft.Extensions.Logging` logs over OTLP/HTTP
+protobuf as `service.namespace=tether`, `service.name=windows` to the telemetry
+relay (`https://telemetry.willsawyerrrr.dev/v1/logs`), which forwards them to
+Grafana Cloud; the app holds no credentials. It logs launch, server launch
+failures, readiness, failures and exits, stopping a leftover server,
+persistence errors and unhandled exceptions; never directory paths or server
+output. Records are flushed when the app exits. Set `TETHER_TELEMETRY_ENDPOINT`
+to another relay's base URL to override it, or to an empty string to turn
+export off. View the logs in Grafana's Explore → Loki
+(`{service_namespace="tether", service_name="windows"}`).

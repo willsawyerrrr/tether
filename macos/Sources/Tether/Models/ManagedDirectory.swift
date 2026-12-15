@@ -44,6 +44,7 @@ final class ManagedDirectory: ObservableObject, Identifiable {
 
     /// Output retained for parsing is capped to this many bytes.
     private static let maxParsedBytes = 20_000
+    private static let log = Log(category: "server")
 
     /// The retained output as text, without ANSI escape sequences.
     private var strippedOutput: String {
@@ -141,6 +142,7 @@ final class ManagedDirectory: ObservableObject, Identifiable {
             }
             self.process = process
         } catch {
+            Self.log.error("Failed to launch claude", error: error)
             status = .error(message: "Failed to launch claude: \(error.localizedDescription)")
             note("Failed to launch claude: \(error.localizedDescription)")
         }
@@ -153,6 +155,7 @@ final class ManagedDirectory: ObservableObject, Identifiable {
 
         guard case .connecting = status else { return }
         if let joinURL = OutputParser.joinURL(in: strippedOutput) {
+            Self.log.info("Server ready", attributes: ["startup_ms": .int(Int(Date().timeIntervalSince(launchedAt) * 1000))])
             status = .ready(joinURL: joinURL)
         }
     }
@@ -179,12 +182,17 @@ final class ManagedDirectory: ObservableObject, Identifiable {
 
         switch decision {
         case .stopped:
+            Self.log.info("Server stopped", attributes: ["exit": .string(description)])
             status = .stopped
             note("Stopped.")
         case .error(let message):
+            Self.log.error("Server exited", attributes: ["exit": .string(description), "workspace_trusted": .bool(untrusted == nil)])
             status = .error(message: message)
             note(message)
         case .restart(let attempt, let delay):
+            Self.log.warning(
+                "Server exited unexpectedly; restarting",
+                attributes: ["exit": .string(description), "attempt": .int(attempt), "delay_s": .double(delay)])
             consecutiveRestarts = attempt
             restartCount += 1
             let retryAt = Date().addingTimeInterval(delay)

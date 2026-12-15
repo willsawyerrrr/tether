@@ -23,7 +23,7 @@ enum DirectoryStore {
             let data = try JSONEncoder().encode(records)
             try data.write(to: fileURL, options: .atomic)
         } catch {
-            NSLog("Tether: failed to save directory list: \(error.localizedDescription)")
+            Log.error("Failed to save the directory list", error: error)
         }
     }
 }

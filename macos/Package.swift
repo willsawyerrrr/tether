@@ -11,7 +11,9 @@ let package = Package(
         .executable(name: "tetherctl", targets: ["TetherCLI"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.99.1")
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.99.1"),
+        .package(url: "https://github.com/open-telemetry/opentelemetry-swift-core.git", from: "2.6.0"),
+        .package(url: "https://github.com/open-telemetry/opentelemetry-swift.git", from: "2.6.0"),
     ],
     targets: [
         .target(
@@ -23,6 +25,9 @@ let package = Package(
             dependencies: [
                 "TetherIPC",
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
+                .product(name: "OpenTelemetryApi", package: "opentelemetry-swift-core"),
+                .product(name: "OpenTelemetrySdk", package: "opentelemetry-swift-core"),
+                .product(name: "OpenTelemetryProtocolExporterHTTP", package: "opentelemetry-swift"),
             ],
             path: "Sources/Tether"
         ),
