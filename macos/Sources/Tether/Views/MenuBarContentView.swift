@@ -6,6 +6,7 @@ import SwiftUI
 struct MenuBarContentView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
     @State private var listHeight: CGFloat = 0
 
     private static let maxListHeight: CGFloat = 480
@@ -69,6 +70,7 @@ struct MenuBarContentView: View {
             Spacer()
 
             Button {
+                dismiss()
                 model.addDirectory()
             } label: {
                 Image(systemName: "plus")
@@ -103,6 +105,7 @@ private struct PopoverWindowResizer: NSViewRepresentable {
 private extension NSWindow {
     /// Resizes the window to fit `height` of content, keeping its top edge under the menu bar.
     func resize(toContentHeight height: CGFloat) {
+        guard isVisible else { return }
         let target = frameRect(forContentRect: NSRect(origin: .zero, size: NSSize(width: contentLayoutRect.width, height: height)))
         guard abs(target.height - frame.height) > 0.5 else { return }
         var newFrame = frame
