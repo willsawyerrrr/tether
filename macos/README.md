@@ -53,6 +53,9 @@ This is a Swift Package Manager package, not an `.xcodeproj`:
     talks to).
   - `Views/` — `MainWindowView`, `TerminalContainerView`, `StatusIndicator`,
     `MenuBarContentView`, `DirectoryRowView`.
+  - `Telemetry/` — a verbatim copy of platform's
+    [Swift telemetry template](https://github.com/willsawyerrrr/platform/tree/main/templates/swift);
+    change it there.
 
 ## Opening and running
 
@@ -108,6 +111,21 @@ running.
   a countdown to the next attempt, and the restart count, and the terminal
   keeps the output. Stopping or restarting from Tether never triggers this.
 - Quitting sends `SIGTERM` to each server, waits up to 3s, then `SIGKILL`s.
+
+## Telemetry
+
+The app logs through `Log`, which writes to `os.Logger` (subsystem
+`dev.willsawyerrrr.tether`) and exports OpenTelemetry logs as
+`service.namespace=tether`, `service.name=macos` to the telemetry relay
+(`https://telemetry.willsawyerrrr.dev`), which forwards them to Grafana Cloud;
+the app holds no credentials. It logs launch, each control request's command
+and result, server readiness, exits and restarts, launch failures, and
+persistence and control-socket errors; never directory paths or terminal
+output. Records are flushed when the app quits. `tetherctl` sends no telemetry:
+it makes a single request, which the app logs. A `TelemetryEndpoint` key in
+`Resources/Info.plist` overrides the relay; an empty string turns export off.
+View the logs in Grafana's Explore → Loki
+(`{service_namespace="tether", service_name="macos"}`).
 - A directory must already have its Claude Code workspace trust dialog
   accepted (`claude` run there once, interactively) before its server can
   start; otherwise the directory's status surfaces the trust error verbatim.

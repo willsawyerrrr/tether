@@ -71,6 +71,12 @@ final class AppModel: ObservableObject {
 
     /// Carries out a `tetherctl` request against the directory list.
     func handle(_ request: ControlRequest) -> ControlResponse {
+        let response = respond(to: request)
+        Log.info("Control request", attributes: ["command": .string(request.command.rawValue), "ok": .bool(response.ok)])
+        return response
+    }
+
+    private func respond(to request: ControlRequest) -> ControlResponse {
         let url = URL(fileURLWithPath: request.path, isDirectory: true).standardizedFileURL
         let existing = directory(at: url)
 

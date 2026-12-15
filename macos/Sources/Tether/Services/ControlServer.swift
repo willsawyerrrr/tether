@@ -24,7 +24,7 @@ final class ControlServer {
             source.resume()
             self.source = source
         } catch {
-            NSLog("Tether: failed to start control socket: \(error)")
+            Log.error("Failed to start the control socket", error: error)
         }
     }
 

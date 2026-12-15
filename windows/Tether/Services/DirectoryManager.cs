@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Tether.Models;
 
 namespace Tether.Services;
@@ -14,12 +15,18 @@ namespace Tether.Services;
 /// </remarks>
 public sealed class DirectoryManager : IDisposable
 {
+    private static readonly ILogger Log = Telemetry.CreateLogger<DirectoryManager>();
+
     private readonly DirectoryStore _store = new();
     private readonly Dictionary<string, RemoteControlSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
 
     public DirectoryManager()
     {
         Directories = _store.Load().Select(LoadDirectory).ToList();
+        Log.LogInformation(
+            "Loaded {DirectoryCount} directories, {RunningCount} still running",
+            Directories.Count,
+            Directories.Count(d => d.Pid is not null));
     }
 
     /// <summary>
@@ -125,6 +132,7 @@ public sealed class DirectoryManager : IDisposable
         }
         catch (Exception ex)
         {
+            Log.LogError(ex, "Failed to launch claude remote-control");
             _sessions.Remove(directory.Path);
             session.Dispose();
             directory.Status = DirectoryStatus.Error;
@@ -151,6 +159,7 @@ public sealed class DirectoryManager : IDisposable
         if (IsDetachedRunning(directory) && directory.Pid is int pid)
         {
             KillOrphan(pid);
+            Log.LogInformation("Stopped a server left running by an earlier launch");
             directory.Status = DirectoryStatus.Stopped;
             directory.JoinUrl = null;
             directory.Pid = null;
@@ -185,6 +194,7 @@ public sealed class DirectoryManager : IDisposable
 
     private void OnReady(ManagedDirectory directory, string url)
     {
+        Log.LogInformation("Server ready");
         directory.Status = DirectoryStatus.Ready;
         directory.JoinUrl = url;
         directory.ErrorMessage = null;
@@ -194,6 +204,7 @@ public sealed class DirectoryManager : IDisposable
 
     private void OnFailed(ManagedDirectory directory, string message)
     {
+        Log.LogError("Server failed before becoming ready");
         directory.Status = DirectoryStatus.Error;
         directory.ErrorMessage = message;
         directory.JoinUrl = null;
@@ -218,6 +229,7 @@ public sealed class DirectoryManager : IDisposable
         }
 
         directory.Pid = null;
+        Log.LogInformation("Server exited with status {Status}", directory.Status);
         Persist();
         Changed?.Invoke();
     }

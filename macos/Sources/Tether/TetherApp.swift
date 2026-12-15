@@ -6,6 +6,10 @@ import SwiftUI
 struct TetherApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        Telemetry.bootstrap(namespace: "tether", service: "macos")
+    }
+
     var body: some Scene {
         Window("Tether", id: MainWindow.id) {
             MainWindowView()
@@ -36,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Log.info("Launched", attributes: ["directories": .int(model.directories.count)])
         controlServer.start()
         let center = NotificationCenter.default
         for name in [NSWindow.didBecomeMainNotification, NSWindow.willCloseNotification] {

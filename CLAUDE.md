@@ -53,6 +53,12 @@ toolkit.
   CLI client (symlinked as `tether`). The app listens on
   `~/Library/Application Support/Tether/tether.sock`; `tetherctl` connects to it.
 - `windows/Tether/` (.NET 10): tray app; no CLI or control socket.
+- Telemetry: both apps export OpenTelemetry logs to the telemetry relay
+  (`https://telemetry.willsawyerrrr.dev`), namespace `tether`, service `macos`
+  or `windows`. macOS uses a verbatim copy of platform's Swift template in
+  `macos/Sources/Tether/Telemetry/` (change it there); Windows uses
+  `windows/Tether/Telemetry.cs` with the OTLP exporter. `tetherctl` sends none.
+  Never log directory paths or server output.
 - `assets/logo.png`: app logo (1024x1024), generated with the platform repo's
   `scripts/generate-logo`. `scripts/generate-icons.sh` crops it to
   `assets/icon.png` and derives `macos/Resources/Tether.icns` (bundled as the
