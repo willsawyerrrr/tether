@@ -121,11 +121,15 @@ The app logs through `Log`, which writes to `os.Logger` (subsystem
 the app holds no credentials. It logs launch, each control request's command
 and result, server readiness, exits and restarts, launch failures, and
 persistence and control-socket errors; never directory paths or terminal
-output. Records are flushed when the app quits. `tetherctl` sends no telemetry:
+output. It also reports MetricKit crash, hang, CPU, disk-write and launch
+diagnostics, usually at the next launch, as log records with `event.name`
+`app.crash`, `app.hang` and so on (unsymbolicated; see the template's README
+to symbolicate). Records are flushed when the app quits. `tetherctl` sends no telemetry:
 it makes a single request, which the app logs. A `TelemetryEndpoint` key in
 `Resources/Info.plist` overrides the relay; an empty string turns export off.
 View the logs in Grafana's Explore → Loki
-(`{service_namespace="tether", service_name="macos"}`).
+(`{service_namespace="tether", service_name="macos"}`; crashes:
+`| event_name="app.crash"`).
 - A directory must already have its Claude Code workspace trust dialog
   accepted (`claude` run there once, interactively) before its server can
   start; otherwise the directory's status surfaces the trust error verbatim.

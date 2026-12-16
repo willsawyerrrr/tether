@@ -55,7 +55,7 @@ toolkit.
 - `windows/Tether/` (.NET 10): tray app; no CLI or control socket.
 - Telemetry: both apps export OpenTelemetry logs to the telemetry relay
   (`https://telemetry.willsawyerrrr.dev`), namespace `tether`, service `macos`
-  or `windows`. macOS uses a verbatim copy of platform's Swift template in
+  or `windows`; macOS also reports MetricKit crashes and hangs. macOS uses a verbatim copy of platform's Swift template in
   `macos/Sources/Tether/Telemetry/` (change it there); Windows uses
   `windows/Tether/Telemetry.cs` with the OTLP exporter. `tetherctl` sends none.
   Never log directory paths or server output.
