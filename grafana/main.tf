@@ -21,18 +21,39 @@ provider "grafana" {
   url = "https://willsawyerrrrdev.grafana.net"
 }
 
-module "macos" {
-  source            = "git::https://github.com/willsawyerrrr/platform.git//terraform/modules/grafana-service?ref=main"
+# Every `service.name` Tether sends telemetry as, in namespace `tether`.
+locals {
+  services = {
+    "macos"   = "native"
+    "windows" = "native"
+  }
+}
+
+module "service" {
+  source   = "git::https://github.com/willsawyerrrr/platform.git//terraform/modules/grafana-service?ref=main"
+  for_each = local.services
+
   service_namespace = "tether"
-  service_name      = "macos"
-  kind              = "native"
+  service_name      = each.key
+  kind              = each.value
   folder_uid        = "services"
 }
 
-module "windows" {
-  source            = "git::https://github.com/willsawyerrrr/platform.git//terraform/modules/grafana-service?ref=main"
+module "app" {
+  source = "git::https://github.com/willsawyerrrr/platform.git//terraform/modules/grafana-app?ref=main"
+
   service_namespace = "tether"
-  service_name      = "windows"
-  kind              = "native"
+  title             = "Tether"
+  services          = local.services
   folder_uid        = "services"
+}
+
+moved {
+  from = module.macos
+  to   = module.service["macos"]
+}
+
+moved {
+  from = module.windows
+  to   = module.service["windows"]
 }
