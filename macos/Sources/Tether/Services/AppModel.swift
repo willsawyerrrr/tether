@@ -16,7 +16,7 @@ final class AppModel: ObservableObject {
         directories = DirectoryStore.load().map(ManagedDirectory.init(record:))
         for directory in directories {
             directory.onChange = { [weak self] in self?.persist() }
-            directory.start()
+            directory.start(trigger: .automatic)
         }
     }
 
@@ -43,26 +43,39 @@ final class AppModel: ObservableObject {
         panel.message = "Choose directories to manage with Tether."
 
         panel.begin { [weak self] response in
-            guard response == .OK else { return }
+            guard response == .OK else {
+                UserAction.traceDirectory("add", trigger: .ui) { .cancelled }
+                return
+            }
             for url in panel.urls {
                 self?.add(url)
             }
         }
     }
 
-    /// Adds and starts the directory at `url`. Returns `nil` if it's already in the list.
+    /// Adds and starts the directory at `url`, in a `directory.add` span. Returns `false` if it's
+    /// already in the list.
     @discardableResult
-    private func add(_ url: URL, spawnMode: SpawnMode? = nil) -> ManagedDirectory? {
+    private func add(_ url: URL, spawnMode: SpawnMode? = nil, trigger: ActionTrigger = .ui) -> Bool {
         let standardizedURL = url.standardizedFileURL
-        guard directory(at: standardizedURL) == nil else { return nil }
+        var added = false
+        let attributes: Log.Attributes = [
+            "tether.spawn_mode": .string((spawnMode ?? .current).rawValue),
+            "tether.spawn_mode.overridden": .bool(spawnMode != nil),
+        ]
+        UserAction.traceDirectory("add", trigger: trigger, attributes: attributes) {
+            guard directory(at: standardizedURL) == nil else { return .skipped }
 
-        let directory = ManagedDirectory(path: standardizedURL, spawnMode: spawnMode)
-        directory.onChange = { [weak self] in self?.persist() }
-        directories.append(directory)
-        persist()
-        directory.start()
-        selection = directory.id
-        return directory
+            let directory = ManagedDirectory(path: standardizedURL, spawnMode: spawnMode)
+            directory.onChange = { [weak self] in self?.persist() }
+            directories.append(directory)
+            persist()
+            directory.start(trigger: trigger)
+            selection = directory.id
+            added = true
+            return .succeeded
+        }
+        return added
     }
 
     private func directory(at url: URL) -> ManagedDirectory? {
@@ -86,41 +99,59 @@ final class AppModel: ObservableObject {
             guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
                 isDirectory.boolValue
             else {
+                UserAction.traceDirectory("add", trigger: .cli) { .failed(DirectoryActionError.notADirectory) }
                 return ControlResponse(ok: false, message: "\(url.path) is not a directory.")
             }
-            guard add(url, spawnMode: request.spawnMode) != nil else {
+            guard add(url, spawnMode: request.spawnMode, trigger: .cli) else {
                 return ControlResponse(ok: true, message: "\(url.path) is already added.")
             }
             return ControlResponse(ok: true, message: "Added \(url.path).")
         case .remove:
-            guard let existing else { return Self.notAdded(url) }
-            remove(existing)
+            guard let existing else { return Self.notAdded(url, .remove) }
+            remove(existing, trigger: .cli)
             return ControlResponse(ok: true, message: "Removed \(url.path).")
         case .start:
-            guard let existing else { return Self.notAdded(url) }
-            existing.start()
+            guard let existing else { return Self.notAdded(url, .start) }
+            existing.start(trigger: .cli)
             return ControlResponse(ok: true, message: "Started \(url.path).")
         case .stop:
-            guard let existing else { return Self.notAdded(url) }
-            existing.stop()
+            guard let existing else { return Self.notAdded(url, .stop) }
+            existing.stop(trigger: .cli)
             return ControlResponse(ok: true, message: "Stopped \(url.path).")
         }
     }
 
-    private static func notAdded(_ url: URL) -> ControlResponse {
-        ControlResponse(ok: false, message: "\(url.path) hasn't been added to Tether.")
+    /// Records the failed `command` in a span and answers that `url` hasn't been added.
+    private static func notAdded(_ url: URL, _ command: ControlCommand) -> ControlResponse {
+        UserAction.traceDirectory(command.rawValue, trigger: .cli) { .failed(DirectoryActionError.notAdded) }
+        return ControlResponse(ok: false, message: "\(url.path) hasn't been added to Tether.")
     }
 
-    /// Stops the directory's server, if running, and removes it from the list.
-    func remove(_ directory: ManagedDirectory) {
-        directory.stop()
-        directories.removeAll { $0.id == directory.id }
-        if selection == directory.id { selection = nil }
-        persist()
+    /// Stops the directory's server, if running, and removes it from the list, in a
+    /// `directory.remove` span.
+    func remove(_ directory: ManagedDirectory, trigger: ActionTrigger = .ui) {
+        UserAction.traceDirectory("remove", trigger: trigger) {
+            directory.stop(trigger: trigger)
+            directories.removeAll { $0.id == directory.id }
+            if selection == directory.id { selection = nil }
+            persist()
+            return .succeeded
+        }
     }
 
-    /// Terminates every server ahead of the app quitting.
+    /// Terminates every server ahead of the app quitting, in an `app.quit` span.
     func shutdown() async {
+        let attributes: Log.Attributes = [
+            "tether.directories": .int(directories.count),
+            "tether.directories.running": .int(directories.filter(\.status.isActive).count),
+        ]
+        await Telemetry.withSpan("app.quit", attributes: attributes) { span in
+            await terminateAll()
+            UserAction.record(.succeeded, on: span)
+        }
+    }
+
+    private func terminateAll() async {
         await withTaskGroup(of: Void.self) { group in
             for directory in directories {
                 group.addTask { await directory.terminateForQuit(timeout: 3) }

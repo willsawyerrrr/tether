@@ -52,8 +52,7 @@ struct DirectoryRowView: View {
                     Spacer()
 
                     Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(joinURL, forType: .string)
+                        directory.copyJoinURL()
                     }
                     .controlSize(.small)
                 }

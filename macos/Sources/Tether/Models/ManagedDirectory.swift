@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import TetherIPC
@@ -11,7 +12,7 @@ final class ManagedDirectory: ObservableObject, Identifiable {
 
     /// Overrides the default spawn mode for this directory; `nil` follows the default. Takes
     /// effect the next time the server launches.
-    @Published var spawnMode: SpawnMode? {
+    @Published private(set) var spawnMode: SpawnMode? {
         didSet { if spawnMode != oldValue { onChange?() } }
     }
 
@@ -72,40 +73,80 @@ final class ManagedDirectory: ObservableObject, Identifiable {
         DirectoryRecord(id: id, path: path.path, spawnMode: spawnMode)
     }
 
-    /// Starts the server, unless it's already running or waiting to be restarted.
-    func start() {
-        guard !status.isActive else { return }
-        consecutiveRestarts = 0
-        launch()
-    }
+    /// The spawn mode the server launches with.
+    private var effectiveSpawnMode: SpawnMode { spawnMode ?? .current }
 
-    /// Stops the server and any pending restart. The process gets `SIGTERM`, then `SIGKILL`
-    /// if it lingers.
-    func stop() {
-        restartTask?.cancel()
-        restartTask = nil
-        restartRequested = false
-
-        if let process, !process.hasExited {
-            userRequestedStop = true
-            process.terminate()
-        } else if status != .stopped {
-            status = .stopped
-        }
-    }
-
-    /// Stops the server if running, then starts it afresh.
-    func restart() {
-        restartTask?.cancel()
-        restartTask = nil
-        if let process, !process.hasExited {
-            restartRequested = true
-            userRequestedStop = true
-            process.terminate()
-        } else {
+    /// Starts the server, unless it's already running or waiting to be restarted, in a
+    /// `directory.start` span.
+    func start(trigger: ActionTrigger = .ui) {
+        UserAction.traceDirectory("start", trigger: trigger, attributes: spawnModeAttributes) {
+            guard !status.isActive else { return .skipped }
             consecutiveRestarts = 0
-            launch()
+            return launch()
         }
+    }
+
+    /// Stops the server and any pending restart, in a `directory.stop` span. The process gets
+    /// `SIGTERM`, then `SIGKILL` if it lingers.
+    func stop(trigger: ActionTrigger = .ui) {
+        UserAction.traceDirectory("stop", trigger: trigger) {
+            restartTask?.cancel()
+            restartTask = nil
+            restartRequested = false
+
+            if let process, !process.hasExited {
+                userRequestedStop = true
+                process.terminate()
+                return .succeeded
+            }
+            guard status != .stopped else { return .skipped }
+            status = .stopped
+            return .succeeded
+        }
+    }
+
+    /// Stops the server if running, then starts it afresh, in a `directory.restart` span. A
+    /// running server relaunches once it has exited.
+    func restart(trigger: ActionTrigger = .ui) {
+        UserAction.traceDirectory("restart", trigger: trigger, attributes: spawnModeAttributes) {
+            restartTask?.cancel()
+            restartTask = nil
+            if let process, !process.hasExited {
+                restartRequested = true
+                userRequestedStop = true
+                process.terminate()
+                return .succeeded
+            }
+            consecutiveRestarts = 0
+            return launch()
+        }
+    }
+
+    /// Sets `spawnMode`, in a `directory.set_spawn_mode` span.
+    func setSpawnMode(_ mode: SpawnMode?) {
+        let attributes: Log.Attributes = [
+            "tether.spawn_mode": .string((mode ?? .current).rawValue),
+            "tether.spawn_mode.overridden": .bool(mode != nil),
+        ]
+        UserAction.traceDirectory("set_spawn_mode", trigger: .ui, attributes: attributes) {
+            guard mode != spawnMode else { return .skipped }
+            spawnMode = mode
+            return .succeeded
+        }
+    }
+
+    /// Copies the join URL to the pasteboard, in a `directory.copy_join_url` span.
+    func copyJoinURL() {
+        UserAction.traceDirectory("copy_join_url", trigger: .ui) {
+            guard let joinURL = status.joinURL else { return .skipped }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(joinURL, forType: .string)
+            return .succeeded
+        }
+    }
+
+    private var spawnModeAttributes: Log.Attributes {
+        ["tether.spawn_mode": .string(effectiveSpawnMode.rawValue)]
     }
 
     /// Asks the server to terminate ahead of the app quitting. Returns once it has exited or
@@ -123,7 +164,9 @@ final class ManagedDirectory: ObservableObject, Identifiable {
         }
     }
 
-    private func launch() {
+    /// Launches the server, returning `.failed` if it couldn't be spawned.
+    @discardableResult
+    private func launch() -> ActionOutcome {
         restartTask = nil
         userRequestedStop = false
         restartRequested = false
@@ -133,7 +176,7 @@ final class ManagedDirectory: ObservableObject, Identifiable {
 
         do {
             let process = try RemoteControlProcess(
-                shell: shell, directoryURL: path, name: name, spawnMode: spawnMode ?? .current,
+                shell: shell, directoryURL: path, name: name, spawnMode: effectiveSpawnMode,
                 cols: terminal.cols, rows: terminal.rows)
             process.onOutput = { [weak self] data in self?.receive(data) }
             process.onExit = { [weak self, weak process] status in
@@ -141,10 +184,12 @@ final class ManagedDirectory: ObservableObject, Identifiable {
                 self.handleExit(status: status)
             }
             self.process = process
+            return .succeeded
         } catch {
             Self.log.error("Failed to launch claude", error: error)
             status = .error(message: "Failed to launch claude: \(error.localizedDescription)")
             note("Failed to launch claude: \(error.localizedDescription)")
+            return .failed(error)
         }
     }
 
@@ -200,8 +245,10 @@ final class ManagedDirectory: ObservableObject, Identifiable {
             note("claude \(description). Restarting in \(Int(delay.rounded(.up)))s (attempt \(attempt)).")
             restartTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                guard !Task.isCancelled else { return }
-                self?.launch()
+                guard !Task.isCancelled, let self else { return }
+                var attributes = self.spawnModeAttributes
+                attributes["tether.restart.attempt"] = .int(attempt)
+                UserAction.traceDirectory("restart", trigger: .automatic, attributes: attributes) { self.launch() }
             }
         }
     }

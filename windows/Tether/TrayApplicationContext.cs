@@ -134,15 +134,16 @@ public sealed class TrayApplicationContext : ApplicationContext
         _ => status.ToString(),
     };
 
-    private void CopyJoinUrl(ManagedDirectory directory)
+    private static void CopyJoinUrl(ManagedDirectory directory) => Telemetry.Trace("directory.copy_join_url", _ =>
     {
         if (directory.JoinUrl is null)
         {
-            return;
+            return ActionOutcome.Skipped;
         }
 
         Clipboard.SetText(directory.JoinUrl);
-    }
+        return ActionOutcome.Succeeded;
+    });
 
     private void OnAddDirectory()
     {
@@ -156,6 +157,10 @@ public sealed class TrayApplicationContext : ApplicationContext
         {
             _manager.AddDirectory(dialog.SelectedPath);
         }
+        else
+        {
+            Telemetry.Trace("directory.add", _ => ActionOutcome.Cancelled);
+        }
     }
 
     private void OnQuit()
@@ -163,7 +168,11 @@ public sealed class TrayApplicationContext : ApplicationContext
         // Running servers are intentionally left running: quitting the manager (including for a
         // reinstall) should not interrupt a session someone might be connected to. See
         // DirectoryManager.Dispose for what that means on the next launch.
-        ExitThread();
+        Telemetry.Trace("app.quit", _ =>
+        {
+            ExitThread();
+            return ActionOutcome.Succeeded;
+        }, ("tether.directories", _manager.Directories.Count));
     }
 
     protected override void ExitThreadCore()

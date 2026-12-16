@@ -118,7 +118,16 @@ The app logs through `Log`, which writes to `os.Logger` (subsystem
 `dev.willsawyerrrr.tether`) and exports OpenTelemetry logs as
 `service.namespace=tether`, `service.name=macos` to the telemetry relay
 (`https://telemetry.willsawyerrrr.dev`), which forwards them to Grafana Cloud;
-the app holds no credentials. It logs launch, each control request's command
+the app holds no credentials. Every user action runs in a span (`UserAction`):
+`directory.add` (including a cancelled picker), `directory.start`,
+`directory.stop`, `directory.restart`, `directory.remove`,
+`directory.set_spawn_mode`, `directory.copy_join_url`,
+`settings.set_default_spawn_mode`, `app.open_window` and `app.quit`. Each records
+`tether.trigger` (`ui`, `cli` for `tetherctl`, or `automatic` for starting saved
+directories at launch and restarting an exited server) and `tether.outcome`
+(`succeeded`, `skipped`, `cancelled` or `failed`, with error status and
+`error.type`), plus `tether.spawn_mode` where it applies; adding or removing
+nests the start or stop span. It logs launch, each control request's command
 and result, server readiness, exits and restarts, launch failures, and
 persistence and control-socket errors; never directory paths or terminal
 output. It also reports MetricKit crash, hang, CPU, disk-write and launch
@@ -129,7 +138,8 @@ it makes a single request, which the app logs. A `TelemetryEndpoint` key in
 `Resources/Info.plist` overrides the relay; an empty string turns export off.
 View the logs in Grafana's Explore → Loki
 (`{service_namespace="tether", service_name="macos"}`; crashes:
-`| event_name="app.crash"`).
+`| event_name="app.crash"`) and the spans in Tempo
+(`{resource.service.namespace="tether" && resource.service.name="macos"}`).
 - A directory must already have its Claude Code workspace trust dialog
   accepted (`claude` run there once, interactively) before its server can
   start; otherwise the directory's status surfaces the trust error verbatim.

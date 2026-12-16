@@ -82,38 +82,47 @@ public sealed class DirectoryManager : IDisposable
     /// </summary>
     public bool AddDirectory(string path)
     {
-        if (Directories.Any(d => string.Equals(d.Path, path, StringComparison.OrdinalIgnoreCase)))
+        var added = false;
+        Telemetry.Trace("directory.add", _ =>
         {
-            return false;
-        }
+            if (Directories.Any(d => string.Equals(d.Path, path, StringComparison.OrdinalIgnoreCase)))
+            {
+                return ActionOutcome.Skipped;
+            }
 
-        var directory = new ManagedDirectory { Path = path };
-        Directories.Add(directory);
-        Persist();
-        StartDirectory(directory);
-        return true;
+            var directory = new ManagedDirectory { Path = path };
+            Directories.Add(directory);
+            Persist();
+            StartDirectory(directory);
+            added = true;
+            return ActionOutcome.Succeeded;
+        });
+        return added;
     }
 
     /// <summary>Stops the directory's server if running, then removes it from the list.</summary>
-    public void RemoveDirectory(ManagedDirectory directory)
+    public void RemoveDirectory(ManagedDirectory directory) => Telemetry.Trace("directory.remove", _ =>
     {
         StopDirectory(directory);
         Directories.Remove(directory);
         Persist();
         Changed?.Invoke();
-    }
+        return ActionOutcome.Succeeded;
+    });
 
     /// <summary>
     /// Starts the server for <paramref name="directory"/>, unless it's already running — whether
     /// as a session this instance is managing, or one detected as still running from before this
     /// app last started (see <see cref="IsDetachedRunning"/>; stop it first).
     /// </summary>
-    public void StartDirectory(ManagedDirectory directory)
+    public void StartDirectory(ManagedDirectory directory) => Telemetry.Trace("directory.start", activity =>
     {
         if (_sessions.ContainsKey(directory.Path) || IsDetachedRunning(directory))
         {
-            return;
+            return ActionOutcome.Skipped;
         }
+
+        var outcome = ActionOutcome.Succeeded;
 
         directory.Status = DirectoryStatus.Connecting;
         directory.JoinUrl = null;
@@ -137,27 +146,32 @@ public sealed class DirectoryManager : IDisposable
             session.Dispose();
             directory.Status = DirectoryStatus.Error;
             directory.ErrorMessage = ex.Message;
+            Telemetry.RecordFailure(activity, ex);
+            outcome = ActionOutcome.Failed;
         }
 
         Persist();
         Changed?.Invoke();
-    }
+        return outcome;
+    });
 
     /// <summary>
     /// Stops the server for <paramref name="directory"/> if it is running — whether as a session
     /// this instance is managing, or one detected as still running from before this app last
     /// started (by its pid alone, since nothing here launched it).
     /// </summary>
-    public void StopDirectory(ManagedDirectory directory)
+    public void StopDirectory(ManagedDirectory directory) => Telemetry.Trace("directory.stop", activity =>
     {
         if (_sessions.TryGetValue(directory.Path, out var session))
         {
+            activity?.SetTag("tether.server.detached", false);
             session.Stop();
-            return;
+            return ActionOutcome.Succeeded;
         }
 
         if (IsDetachedRunning(directory) && directory.Pid is int pid)
         {
+            activity?.SetTag("tether.server.detached", true);
             KillOrphan(pid);
             Log.LogInformation("Stopped a server left running by an earlier launch");
             directory.Status = DirectoryStatus.Stopped;
@@ -165,8 +179,11 @@ public sealed class DirectoryManager : IDisposable
             directory.Pid = null;
             Persist();
             Changed?.Invoke();
+            return ActionOutcome.Succeeded;
         }
-    }
+
+        return ActionOutcome.Skipped;
+    });
 
     /// <summary>
     /// Whether <paramref name="directory"/> is running from an earlier launch, with no session
