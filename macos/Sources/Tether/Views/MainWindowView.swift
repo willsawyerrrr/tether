@@ -6,11 +6,15 @@ import TetherIPC
 enum MainWindow {
     static let id = "main"
 
+    /// Opens the main window, in an `app.open_window` span.
     @MainActor
     static func open(using openWindow: OpenWindowAction) {
-        NSApplication.shared.setActivationPolicy(.regular)
-        openWindow(id: id)
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        UserAction.trace("app.open_window") {
+            NSApplication.shared.setActivationPolicy(.regular)
+            openWindow(id: id)
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            return .succeeded
+        }
     }
 }
 
@@ -96,7 +100,7 @@ private struct DirectoryDetailView: View {
         .toolbar {
             ToolbarItemGroup {
                 Menu {
-                    Picker("Spawn Mode", selection: $directory.spawnMode) {
+                    Picker("Spawn Mode", selection: Binding(get: { directory.spawnMode }, set: directory.setSpawnMode)) {
                         Text("Default (\(SpawnMode.current.title))").tag(SpawnMode?.none)
                         ForEach(SpawnMode.allCases, id: \.self) { Text($0.title).tag(SpawnMode?.some($0)) }
                     }
@@ -131,10 +135,7 @@ private struct DirectoryDetailView: View {
                 .help("Restart")
 
                 Button {
-                    if let joinURL = directory.status.joinURL {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(joinURL, forType: .string)
-                    }
+                    directory.copyJoinURL()
                 } label: {
                     Label("Copy Join URL", systemImage: "link")
                 }

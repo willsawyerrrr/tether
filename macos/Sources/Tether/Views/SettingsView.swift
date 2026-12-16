@@ -25,5 +25,11 @@ struct SettingsView: View {
         }
         .padding()
         .frame(width: 420)
+        .onChange(of: defaultSpawnMode) {
+            UserAction.trace(
+                "settings.set_default_spawn_mode",
+                attributes: ["tether.spawn_mode": .string(defaultSpawnMode.rawValue)]
+            ) { .succeeded }
+        }
     }
 }
