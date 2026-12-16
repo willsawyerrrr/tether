@@ -63,7 +63,6 @@ enum UserAction {
             span.setAttribute(key: "tether.outcome", value: "cancelled")
         case .failed(let error):
             span.setAttribute(key: "tether.outcome", value: "failed")
-            span.setAttribute(key: "error.type", value: String(reflecting: type(of: error)))
             Telemetry.record(error, on: span)
         }
     }
