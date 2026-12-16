@@ -63,6 +63,11 @@ toolkit.
   `UserAction` (`Models/UserAction.swift`), Windows through `Telemetry.Trace`.
   A new user action gets one too. Never log or trace directory paths, names or
   server output.
+  The **Services → tether / macos** and **tether / windows** Grafana
+  dashboards are code in `grafana/` (platform's `grafana-service` module,
+  `kind = "native"`, HCP Terraform workspace `tether-grafana`); CI's `grafana`
+  job plans them on pull requests and applies them on merge. Never apply them
+  locally.
 - `assets/logo.png`: app logo (1024x1024), generated with the platform repo's
   `scripts/generate-logo`. `scripts/generate-icons.sh` crops it to
   `assets/icon.png` and derives `macos/Resources/Tether.icns` (bundled as the
@@ -89,7 +94,8 @@ session's directory.
 
 `.github/workflows/ci.yml` runs on pushes and PRs to `main`. A path filter gates
 the `macos` (`swift build` and `swift test`) and `windows`
-(`dotnet build -c Release` and `dotnet test -c Release`) jobs on changes under `macos/**` and `windows/**` (always run on push). The `CI Status`
+(`dotnet build -c Release` and `dotnet test -c Release`) jobs on changes under `macos/**` and `windows/**` (always run on push). The `grafana` job
+plans `grafana/` on pull requests and applies it on pushes to `main`. The `CI Status`
 job aggregates them and is the single required check, so a PR touching one app
 isn't blocked on the other's skipped job. Runs are grouped by workflow and ref;
 a newer push cancels an in-progress PR run but never a `main` run. `release.yml` reuses the shared
